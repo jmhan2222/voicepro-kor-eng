@@ -554,10 +554,17 @@ let _authCallback = null;
 function requireEditAuth(cb) {
   if (isEditUnlocked()) { cb(); return; }
   _authCallback = cb;
-  $('auth-pw-input').value = '';
-  $('auth-error').classList.add('hidden');
-  $('auth-modal').classList.remove('hidden');
-  setTimeout(() => $('auth-pw-input').focus(), 60);
+  const pwInput = $('auth-pw-input');
+  const errEl   = $('auth-error');
+  const modal   = $('auth-modal');
+  if (!pwInput || !errEl || !modal) {
+    console.error('[requireEditAuth] auth-modal 요소를 찾을 수 없습니다. HTML 구조를 확인하세요.');
+    return;
+  }
+  pwInput.value = '';
+  errEl.classList.add('hidden');
+  modal.classList.remove('hidden');
+  setTimeout(() => pwInput.focus(), 60);
 }
 function _confirmAuth() {
   if ($('auth-pw-input').value === EDIT_PW) {
@@ -676,6 +683,10 @@ console.log('[완료] 문구 클릭 기능 제거');
 // ===== HTML ESCAPING & SCRIPT TEXT RENDERING =====
 function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+// HTML 태그를 제거하여 순수 텍스트만 반환 (AI 응답에 태그가 섞인 경우 방어)
+function stripHtml(s) {
+  return String(s || '').replace(/<[^>]*>/g, '');
 }
 function _renderKoEnText(text) {
   const hv = s => escHtml(s).replace(/\[([^\]]+)\]/g, (match, inner) => {
@@ -2394,7 +2405,8 @@ function _colorizeIntonText(text) {
 function _renderBreakItem(b) {
   // 신형 object 포맷
   if (b && typeof b === 'object') {
-    const scriptHtml = _colorizeBreakText(b.text || '');
+    // AI 응답에 HTML 태그가 섞일 수 있으므로 stripHtml로 정제 후 착색
+    const scriptHtml = _colorizeBreakText(stripHtml(b.text || ''));
     const marksHtml = (b.marks || []).map(m => {
       const badge = m.type === 'half'
         ? `<span class="sg-bp-short">∙ 반박자</span>`
@@ -2588,17 +2600,21 @@ function buildMasterScript(text, guide) {
   let work = String(text || '');
 
   // 1. breakPoints: ∙ / 기호 삽입된 text로 원본 구간 교체
+  //    AI 응답에 HTML 태그가 섞일 수 있으므로 stripHtml로 정제 후 삽입
   (guide.breakPoints || []).forEach(bp => {
     if (typeof bp !== 'object' || !bp.text) return;
-    const marked = bp.text;
+    const marked = stripHtml(bp.text); // HTML 태그 제거
     const clean = marked.replace(/[∙\/,|]/g, '').replace(/\s{2,}/g, ' ').trim();
     if (clean && work.includes(clean)) work = work.replace(clean, marked);
   });
 
   // 2. intonationDetails: markedText(↗↘→) 삽입
+  //    AI 응답에 HTML 태그가 섞일 수 있으므로 stripHtml로 정제 후 삽입
   (guide.intonationDetails || []).forEach(item => {
     if (!item.markedText || !item.phrase) return;
-    if (work.includes(item.phrase)) work = work.replace(item.phrase, item.markedText);
+    const marked = stripHtml(item.markedText); // HTML 태그 제거
+    const cleanPhrase = stripHtml(item.phrase);
+    if (work.includes(cleanPhrase)) work = work.replace(cleanPhrase, marked);
   });
 
   const emphasis = (guide.emphasisWords || []).filter(Boolean);
@@ -4752,7 +4768,9 @@ function renderAiResult(ai, isAdmin) {
 
 // ===== ADMIN =====
 function openAdminScreen() {
+  console.log('[openAdminScreen] 관리자 패널 열기 시도');
   requireEditAuth(() => {
+    console.log('[openAdminScreen] 인증 완료 → screen-admin 전환');
     initFirebase();
     _refreshAdminVersion();
     _refreshAdminVersionList();
